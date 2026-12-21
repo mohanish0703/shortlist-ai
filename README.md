@@ -22,7 +22,7 @@ START -> parse -+-> parse again      (a resume failed; one retry)
 |---|---|---|
 | **parse** (`shortlist.parse`) | adds up months per job ("Present" = 2026-10-01), maps city spellings | resume text -> fields, with skills, certificates and languages restricted to the catalog's names by the JSON schema |
 | **match** (`shortlist.match`) | experience, location, languages, certificates, salary, notice: pass / near miss / fail / unknown, each naming the fields it read | one call per job: is each previous title the same, related or different work? |
-| **rank** (`shortlist.rank`) | tier (shortlist / call / reject) and score from the checks | one call per job: a short reason per candidate, citing fields; a checker rejects reasons that cite nothing, cite a wrong value, state an unbacked number or guess gender, then retries once, then falls back to a plain reason |
+| **rank** (`shortlist.rank`) | tier (shortlist / call / reject) and score from the checks | review sessions render reasons from match checks. Offline evaluation only: one call per job for a short reason per candidate, citing fields; a checker rejects reasons that cite nothing, cite a wrong value, state an unbacked number or guess gender, then retries once, then falls back to a plain reason |
 | **review** (`shortlist.graph`) | `interrupt` until the recruiter approves, edits or rejects; every decision goes to `runs/feedback.jsonl` | - |
 
 State is saved after every step in SQLite (`runs/checkpoints.sqlite`), so a session waiting
@@ -151,7 +151,7 @@ The owner and the generator's rule agree on 0.480 of the 50, and the agent's tie
 
 The agent's tier (shortlist / call / reject) matches the generator's label for 0.820 of the 150 candidates. They disagree both ways: the per-job slack is tighter than the generator's (10% over budget instead of 25%), so the agent rejects some of its borderline candidates, and where the generator rejects anyone with two near misses or gaps, the agent asks for a call.
 
-**Reasons.** Of 150 reasons, 84.0% passed the grounding check first time, 15.3% after one retry and 0.7% fell back to a plain reason built from the checks. The check rejects a reason that cites nothing, cites a value the resume does not hold, states a number found in neither its citations nor the checks, or guesses gender. It checks citations and numbers, not every word of the sentence.
+**Offline LLM explanation experiment.** Of 150 reasons, 84.0% passed the grounding check first time, 15.3% after one retry and 0.7% fell back to a plain reason built from the checks. The check rejects a reason that cites nothing, cites a value the resume does not hold, states a number found in neither its citations nor the checks, or guesses gender. It checks citations and numbers, not every word of the sentence.
 
 ### Fairness
 
