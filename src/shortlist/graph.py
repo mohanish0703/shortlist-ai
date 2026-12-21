@@ -37,9 +37,10 @@ from langgraph.types import interrupt
 from pydantic import BaseModel, Field, ValidationError
 
 from shortlist import llm
+from shortlist.catalog import JOBS
 from shortlist.match import TITLE_PROMPT_ID, Match, TitleCall, classify_titles, match, title_key
 from shortlist.parse import PROMPT_ID, Extraction, parse_resume, to_fields
-from shortlist.rank import REASON_PROMPT_ID, Explanation, Ranked, explain, rank, score
+from shortlist.rank import REASON_PROMPT_ID, Explanation, Ranked, explain, rank, score, template_reason
 from shortlist.schema import JobRequirement, ResumeFields
 from shortlist.synthetic import DATA, ROOT
 
@@ -134,7 +135,8 @@ def rank_node(state: State, runtime: Runtime[Services]) -> State:
     matches = {rid: Match.model_validate(d) for rid, d in state["matches"].items()}
     ranking = rank([score(rid, fields[rid], matches[rid], job) for rid in fields])
     items = [(r, fields[r.resume_id], matches[r.resume_id]) for r in ranking]
-    reasons = runtime.context.explain(job, items) if items else {}
+    # Citation checks alone cannot verify free prose. Keep generated prose in eval_rank.
+    reasons = {r.resume_id: template_reason(r, f, m) for r, f, m in items}
     proposed = [r.resume_id for r in ranking if r.tier != "reject"][: job.openings]
     return {
         "ranking": [r.model_dump() for r in ranking],
@@ -149,6 +151,18 @@ def check_decision(state: State, answer) -> tuple[Decision | None, str | None]:
         decision = Decision.model_validate(answer)
     except ValidationError as e:
         return None, str(e)
+    if decision.action != "edit" and (decision.add or decision.remove):
+        return None, "only edit accepts candidate changes"
+    added, removed = set(decision.add), set(decision.remove)
+    if len(added) != len(decision.add) or len(removed) != len(decision.remove):
+        return None, "duplicate candidate IDs"
+    if added & removed:
+        return None, "cannot add and remove the same candidate"
+    proposed = set(state["proposed"])
+    if removed - proposed:
+        return None, "can only remove proposed candidates"
+    if added & proposed:
+        return None, "candidate already proposed"
     unknown = [rid for rid in decision.add if rid not in state["resumes"]]
     if unknown:
         return None, f"not in this session: {', '.join(unknown)}"
@@ -246,6 +260,9 @@ def cached_services(model: str | None = None) -> Services:
         return live.parse(rid, text)
 
     def titles(job: JobRequirement, wanted: list[str]) -> dict[str, TitleCall]:
+        # Bundled ID-only caches are valid solely for the exact catalog requirements.
+        if job not in JOBS:
+            return live.classify_titles(job, wanted)
         path = RESULTS / "titles" / model / TITLE_PROMPT_ID / f"{job.job_id}.json"
         if path.exists():
             saved = json.loads(path.read_text(encoding="utf-8"))
